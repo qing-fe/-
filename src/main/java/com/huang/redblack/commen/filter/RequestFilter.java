@@ -112,7 +112,8 @@ public class RequestFilter extends OncePerRequestFilter {
             }
 
             // 3.5 将用户信息暂存到 request 属性，供下游 Controller 使用
-            request.setAttribute("userId", claims.getSubject());
+            // JWT subject 存的是登录邮箱（旧版本误命名为 userId，已修正为 email）
+            request.setAttribute("email", claims.getSubject());
             request.setAttribute("username", claims.get("username", String.class));
 
         } catch (ExpiredJwtException e) {

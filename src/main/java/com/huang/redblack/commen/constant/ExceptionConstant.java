@@ -69,6 +69,12 @@ public class ExceptionConstant {
     /** 登录状态异常（重放攻击） */
     public static final String MSG_LOGIN_ABNORMAL = "登录状态异常，请重新登录";
 
+    // ==================== 角色身份提示（商家模块） ====================
+    /** 需要学生身份 */
+    public static final String MSG_FORBIDDEN_STUDENT = "仅学生账号可执行此操作";
+    /** 需要管理员身份 */
+    public static final String MSG_FORBIDDEN_ADMIN = "仅管理员可执行此操作";
+
     private ExceptionConstant() {
     }
 }

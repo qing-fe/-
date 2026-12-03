@@ -25,16 +25,15 @@ public class LoginController {
     private LoginService loginService;
 
     @PostMapping("/email")
-    @Operation(summary = "邮箱登录", description = "通过邮箱登录系统")
+    @Operation(summary = "邮箱验证码登录", description = "通过邮箱 + 验证码登录系统")
     public Result<TokenVO> loginByEmail(@RequestBody UserDTO userDTO){
         TokenVO tokenVO = loginService.loginByEmail(userDTO);
         log.info("tokenVO: {}", tokenVO);
         return Result.success(tokenVO);
     }
     /*{
-        "username": "huang",
-            "password": "327079254",
-            "email": "327079254@qq.com"
+        "email": "2025116060509@stu.hbnu.edu.cn",
+        "verifyCode": "435353"
     }*/
 
     @PostMapping("/password")
@@ -54,7 +53,7 @@ public class LoginController {
     }
 
     @PostMapping("/sendCode")
-    @Operation(summary = "发送验证码", description = "通过邮箱发送验证码")
+    @Operation(summary = "发送验证码", description = "通过邮箱发送验证码，scene=register（注册）/ login（登录）")
     public Result<String> sendCode(@RequestBody UserDTO userDTO){
         String code = loginService.sendCode(userDTO);
         log.info("code: {}", code);

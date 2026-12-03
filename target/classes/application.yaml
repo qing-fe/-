@@ -20,8 +20,16 @@ mybatis-plus:
   global-config:
     db-config:
       id-type: auto                                         # 数据库自增 ID
-      logic-delete-field: deletedAt                         # 软删除字段（配合 @TableLogic）
+      # 注意：不要配置全局 logic-delete-field。
+      # 它会按“字段名匹配”给所有含该字段名的实体自动加 `deleted_at=0` 条件
+      # （deleted_at 为 DATETIME 时恒不成立，查不到任何行）。
+      # 需要逻辑删除时，在具体实体的字段上加 @TableLogic 即可。
   mapper-locations: classpath*:/mapper/**/*.xml             # XML 映射文件位置
 
 jwt:
   secret: ${redblack.jwt.secret}
+
+redblack:
+  school:
+    # 学生邮箱正则（原硬编码于 LoginServiceImpl，现移入配置，可按学校调整）
+    email-pattern: '^[0-9]{13}@stu\.hbnu\.edu\.cn$'
