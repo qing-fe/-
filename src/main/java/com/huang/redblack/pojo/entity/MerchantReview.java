@@ -40,6 +40,10 @@ public class MerchantReview {
     @TableField(value = "content")
     private String content;
 
+    /** 点赞数（冗余，随点赞/取消原子增减） */
+    @TableField(value = "like_count")
+    private Integer likeCount;
+
     /** 状态：0-待审核 1-已通过 2-已驳回 3-已隐藏 */
     @TableField(value = "status")
     private Integer status;

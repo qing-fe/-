@@ -27,6 +27,9 @@ public class ReviewVO {
 
     private String content;
 
+    /** 点赞数 */
+    private Integer likeCount;
+
     /** 图片 URL 列表 */
     private List<String> imageUrls;
 

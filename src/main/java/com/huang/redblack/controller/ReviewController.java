@@ -39,6 +39,12 @@ public class ReviewController {
         return Result.success(merchantReviewService.mine(status, LoginUserHolder.require()));
     }
 
+    @Operation(summary = "查询单条评论详情（修改前回显，仅本人）")
+    @GetMapping("/{id}")
+    public Result<ReviewVO> detail(@PathVariable BigInteger id) {
+        return Result.success(merchantReviewService.getDetail(id, LoginUserHolder.require()));
+    }
+
     @Operation(summary = "修改我的评论（重新进入待审核）")
     @PutMapping("/{id}")
     public Result<Void> update(@PathVariable BigInteger id, @RequestBody ReviewUpdateDTO dto) {

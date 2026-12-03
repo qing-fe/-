@@ -28,7 +28,12 @@ public interface MerchantReviewService {
     BigInteger create(BigInteger merchantId, ReviewCreateDTO dto, LoginUser user);
 
     /**
-     * 修改自己的评论（重新进入待审核，旧分值从统计中扣除）
+     * 查询单条评论详情（修改评论前回显用，仅本人可查）
+     */
+    ReviewVO getDetail(BigInteger reviewId, LoginUser user);
+
+    /**
+     * 修改自己的评论（重新进入待审核，旧分值从统计中扣除，并清空点赞、软删回复）
      */
     void update(BigInteger reviewId, ReviewUpdateDTO dto, LoginUser user);
 

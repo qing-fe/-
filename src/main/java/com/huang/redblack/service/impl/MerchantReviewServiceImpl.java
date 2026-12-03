@@ -12,12 +12,16 @@ import com.huang.redblack.commen.result.PageVO;
 import com.huang.redblack.mapper.MerchantMapper;
 import com.huang.redblack.mapper.MerchantReviewMapper;
 import com.huang.redblack.mapper.ReviewImageMapper;
+import com.huang.redblack.mapper.ReviewLikeMapper;
+import com.huang.redblack.mapper.ReviewReplyMapper;
 import com.huang.redblack.mapper.UsersMapper;
 import com.huang.redblack.pojo.dto.ReviewCreateDTO;
 import com.huang.redblack.pojo.dto.ReviewUpdateDTO;
 import com.huang.redblack.pojo.entity.Merchant;
 import com.huang.redblack.pojo.entity.MerchantReview;
 import com.huang.redblack.pojo.entity.ReviewImage;
+import com.huang.redblack.pojo.entity.ReviewLike;
+import com.huang.redblack.pojo.entity.ReviewReply;
 import com.huang.redblack.pojo.entity.Users;
 import com.huang.redblack.pojo.vo.MerchantReviewListVO;
 import com.huang.redblack.pojo.vo.ReviewVO;
@@ -57,6 +61,12 @@ public class MerchantReviewServiceImpl
 
     @Autowired
     private ReviewImageMapper reviewImageMapper;
+
+    @Autowired
+    private ReviewLikeMapper reviewLikeMapper;
+
+    @Autowired
+    private ReviewReplyMapper reviewReplyMapper;
 
     @Autowired
     private UsersMapper usersMapper;
@@ -134,6 +144,12 @@ public class MerchantReviewServiceImpl
     }
 
     @Override
+    public ReviewVO getDetail(BigInteger reviewId, LoginUser user) {
+        MerchantReview review = getOwnedReview(reviewId, user);
+        return toReviewVOs(List.of(review), null).get(0);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public void update(BigInteger reviewId, ReviewUpdateDTO dto, LoginUser user) {
         MerchantReview review = getOwnedReview(reviewId, user);
@@ -147,12 +163,21 @@ public class MerchantReviewServiceImpl
             subtractStats(review.getMerchantId(), review.getScoreHalf());
         }
 
-        // CAS：条件带 user_id 双保险；修改后重新进入待审核
+        // 修改视为“旧评论作废”：清空点赞（物理删）、软删除所有回复（同事务）
+        reviewLikeMapper.delete(new LambdaQueryWrapper<ReviewLike>()
+                .eq(ReviewLike::getReviewId, reviewId));
+        reviewReplyMapper.update(null, new UpdateWrapper<ReviewReply>()
+                .eq("review_id", reviewId)
+                .isNull("deleted_at")
+                .set("deleted_at", LocalDateTime.now()));
+
+        // CAS：条件带 user_id 双保险；修改后重新进入待审核，点赞数归零
         int rows = baseMapper.update(null, new UpdateWrapper<MerchantReview>()
                 .eq("id", reviewId)
                 .eq("user_id", user.getId())
                 .set("score_half", scoreHalf)
                 .set("content", content)
+                .set("like_count", 0)
                 .set("status", MerchantConstant.REVIEW_PENDING)
                 .set("reject_reason", null)
                 .set("reviewed_by", null)
@@ -436,6 +461,7 @@ public class MerchantReviewServiceImpl
             vo.setNickname(nicknameMap.getOrDefault(r.getUserId(), ""));
             vo.setScore(r.getScoreHalf() == null ? null : r.getScoreHalf() / 2.0);
             vo.setContent(r.getContent());
+            vo.setLikeCount(r.getLikeCount());
             vo.setImageUrls(imageMap.getOrDefault(r.getId(), List.of()));
             vo.setStatus(r.getStatus());
             // 驳回原因仅出现在本人/管理员查询场景，公开列表恒为 null

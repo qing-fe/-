@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS `merchant_review` (
     `user_id`      BIGINT       NOT NULL COMMENT '评论人 users.id',
     `score_half`   TINYINT      NOT NULL COMMENT '半星评分：1=0.5星 … 10=5星',
     `content`      VARCHAR(500) NOT NULL COMMENT '评论内容（1~500 字）',
+    `like_count`   INT          NOT NULL DEFAULT 0 COMMENT '点赞数（冗余，随点赞/取消原子增减）',
     `status`       TINYINT      NOT NULL DEFAULT 0 COMMENT '0-待审核 1-已通过 2-已驳回 3-已隐藏',
     `reject_reason` VARCHAR(200) NULL DEFAULT NULL COMMENT '驳回原因（用户可见）',
     `reviewed_by`  BIGINT       NULL DEFAULT NULL COMMENT '审核人 users.id',
@@ -91,6 +92,30 @@ CREATE TABLE IF NOT EXISTS `review_image` (
     PRIMARY KEY (`id`),
     KEY `idx_image_review` (`review_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '评论图片表';
+
+-- ---------------- 评论点赞 ----------------
+CREATE TABLE IF NOT EXISTS `review_like` (
+    `id`         BIGINT   NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `review_id`  BIGINT   NOT NULL COMMENT '评论 merchant_review.id',
+    `user_id`    BIGINT   NOT NULL COMMENT '点赞人 users.id',
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_like_review_user` (`review_id`, `user_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '评论点赞表（唯一索引防重复点赞，取消为物理删除）';
+
+-- ---------------- 评论回复 ----------------
+CREATE TABLE IF NOT EXISTS `review_reply` (
+    `id`               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `review_id`        BIGINT       NOT NULL COMMENT '挂在哪条评论下 merchant_review.id',
+    `parent_id`        BIGINT       NULL DEFAULT NULL COMMENT '回复哪条回复 review_reply.id；NULL=直接回复评论',
+    `user_id`          BIGINT       NOT NULL COMMENT '回复人 users.id',
+    `reply_to_user_id` BIGINT       NULL DEFAULT NULL COMMENT '回复给谁 users.id（展示 @xxx）',
+    `content`          VARCHAR(500) NOT NULL COMMENT '回复内容（1~500 字）',
+    `deleted_at`       DATETIME     NULL DEFAULT NULL COMMENT '软删除时间（NULL 表示未删除）',
+    `created_at`       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (`id`),
+    KEY `idx_reply_review` (`review_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '评论回复表（无唯一索引，支持软删除）';
 
 -- ---------------- 种子数据 ----------------
 INSERT INTO `category` (`name`, `sort_order`) VALUES
