@@ -30,6 +30,9 @@ public class ReviewVO {
     /** 点赞数 */
     private Integer likeCount;
 
+    /** 当前用户是否已赞（未登录/管理员审核场景为 null） */
+    private Boolean liked;
+
     /** 图片 URL 列表 */
     private List<String> imageUrls;
 

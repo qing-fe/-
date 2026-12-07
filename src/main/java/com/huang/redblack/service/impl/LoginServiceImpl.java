@@ -9,12 +9,11 @@ import com.huang.redblack.commen.constant.UserAuthLogsConstant;
 import com.huang.redblack.commen.constant.VerifyCodeSceneConstant;
 import com.huang.redblack.commen.exception.BusinessException;
 import com.huang.redblack.commen.key.RedisKey;
+import com.huang.redblack.commen.log.AuthLogHelper;
 import com.huang.redblack.commen.properties.SchoolProperties;
 import com.huang.redblack.mapper.LoginMapper;
-import com.huang.redblack.mapper.UserAuthLogsMapper;
 import com.huang.redblack.mapper.UsersMapper;
 import com.huang.redblack.pojo.dto.UserDTO;
-import com.huang.redblack.pojo.entity.UserAuthLogs;
 import com.huang.redblack.pojo.entity.Users;
 import com.huang.redblack.pojo.vo.TokenVO;
 import com.huang.redblack.service.LoginService;
@@ -47,7 +46,7 @@ public class LoginServiceImpl extends ServiceImpl<UsersMapper, Users> implements
     @Autowired
     private LoginMapper loginMapper;
     @Autowired
-    private UserAuthLogsMapper userAuthLogsMapper;
+    private AuthLogHelper authLogHelper;
     @Autowired
     private TokenService tokenService;
     @Autowired
@@ -59,12 +58,6 @@ public class LoginServiceImpl extends ServiceImpl<UsersMapper, Users> implements
     public TokenVO loginByEmail(UserDTO userDTO) {
         String email = userDTO.getEmail();
         String verifyCode = userDTO.getVerifyCode();
-
-        // 日志
-        UserAuthLogs userAuthLogs = new UserAuthLogs();
-        userAuthLogs.setEmail(email);
-        userAuthLogs.setOperation(UserAuthLogsConstant.LOGIN);
-        userAuthLogs.setCreated_at(LocalDateTime.now());
 
         try {
             // 1. 基础判空
@@ -95,16 +88,12 @@ public class LoginServiceImpl extends ServiceImpl<UsersMapper, Users> implements
             TokenVO tokenVO = tokenService.login(user.getEmail());
 
             // 记录登录成功日志
-            userAuthLogs.setResult(UserAuthLogsConstant.SUCCESS);
-            userAuthLogs.setUser_id(user.getId());
-            userAuthLogsMapper.insert(userAuthLogs);
+            authLogHelper.success(email, user.getId(), UserAuthLogsConstant.LOGIN);
 
             return tokenVO;
         } catch (RuntimeException e) {
             // 记录登录失败日志
-            userAuthLogs.setResult(UserAuthLogsConstant.FAIL);
-            userAuthLogs.setFail_reason(e.getMessage());
-            userAuthLogsMapper.insert(userAuthLogs);
+            authLogHelper.fail(email, UserAuthLogsConstant.LOGIN, e.getMessage());
             throw e;
         }
     }
@@ -124,12 +113,6 @@ public class LoginServiceImpl extends ServiceImpl<UsersMapper, Users> implements
     public TokenVO register(UserDTO userDTO) {
         String email = userDTO.getEmail();
         String verifyCode = userDTO.getVerifyCode();
-
-        // 日志
-        UserAuthLogs userAuthLogs = new UserAuthLogs();
-        userAuthLogs.setEmail(email);
-        userAuthLogs.setOperation(UserAuthLogsConstant.REGISTER);
-        userAuthLogs.setCreated_at(LocalDateTime.now());
 
         try {
             // 1. 基础判空
@@ -182,14 +165,10 @@ public class LoginServiceImpl extends ServiceImpl<UsersMapper, Users> implements
             TokenVO tokenVO = tokenService.login(newUser.getEmail());
 
             // 记录注册成功日志
-            userAuthLogs.setResult(UserAuthLogsConstant.SUCCESS);
-            userAuthLogs.setUser_id(newUser.getId());
-            userAuthLogsMapper.insert(userAuthLogs);
+            authLogHelper.success(email, newUser.getId(), UserAuthLogsConstant.REGISTER);
             return tokenVO;
         } catch (RuntimeException e) {
-            userAuthLogs.setResult(UserAuthLogsConstant.FAIL);
-            userAuthLogs.setFail_reason(e.getMessage());
-            userAuthLogsMapper.insert(userAuthLogs);
+            authLogHelper.fail(email, UserAuthLogsConstant.REGISTER, e.getMessage());
             throw e;
         }
     }

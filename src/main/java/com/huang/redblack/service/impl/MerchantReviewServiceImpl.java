@@ -99,8 +99,8 @@ public class MerchantReviewServiceImpl
                 .list();
 
         MerchantReviewListVO vo = new MerchantReviewListVO();
-        vo.setPage(PageVO.of(page, toReviewVOs(page.getRecords(), merchant.getName())));
-        vo.setMyReviews(toReviewVOs(myReviews, merchant.getName()));
+        vo.setPage(PageVO.of(page, toReviewVOs(page.getRecords(), merchant.getName(), user.getId())));
+        vo.setMyReviews(toReviewVOs(myReviews, merchant.getName(), user.getId()));
         return vo;
     }
 
@@ -146,7 +146,7 @@ public class MerchantReviewServiceImpl
     @Override
     public ReviewVO getDetail(BigInteger reviewId, LoginUser user) {
         MerchantReview review = getOwnedReview(reviewId, user);
-        return toReviewVOs(List.of(review), null).get(0);
+        return toReviewVOs(List.of(review), null, user.getId()).get(0);
     }
 
     @Override
@@ -202,6 +202,11 @@ public class MerchantReviewServiceImpl
         if (Objects.equals(review.getStatus(), MerchantConstant.REVIEW_APPROVED)) {
             subtractStats(review.getMerchantId(), review.getScoreHalf());
         }
+        // 评论物理删除，关联的点赞、回复、图片一并清理（否则残留孤儿数据）
+        reviewLikeMapper.delete(new LambdaQueryWrapper<ReviewLike>()
+                .eq(ReviewLike::getReviewId, reviewId));
+        reviewReplyMapper.delete(new LambdaQueryWrapper<ReviewReply>()
+                .eq(ReviewReply::getReviewId, reviewId));
         reviewImageMapper.delete(new LambdaQueryWrapper<ReviewImage>()
                 .eq(ReviewImage::getReviewId, reviewId));
         removeById(reviewId);
@@ -214,7 +219,7 @@ public class MerchantReviewServiceImpl
                 .eq(status != null, MerchantReview::getStatus, status)
                 .orderByDesc(MerchantReview::getCreatedAt)
                 .list();
-        return toReviewVOs(reviews, null);
+        return toReviewVOs(reviews, null, user.getId());
     }
 
     @Override
@@ -224,7 +229,7 @@ public class MerchantReviewServiceImpl
                 .eq(MerchantReview::getUserId, userId)
                 .orderByDesc(MerchantReview::getCreatedAt)
                 .list();
-        return toReviewVOs(reviews, null);
+        return toReviewVOs(reviews, null, userId);
     }
 
     // ==================== 管理员侧 ====================
@@ -240,7 +245,7 @@ public class MerchantReviewServiceImpl
                 .eq(status != null, MerchantReview::getStatus, status)
                 .orderByDesc(MerchantReview::getCreatedAt)
                 .orderByDesc(MerchantReview::getId));
-        return PageVO.of(page, toReviewVOs(page.getRecords(), null));
+        return PageVO.of(page, toReviewVOs(page.getRecords(), null, null));
     }
 
     @Override
@@ -409,11 +414,13 @@ public class MerchantReviewServiceImpl
     }
 
     /**
-     * 实体转 VO：昵称、商家名、图片批量子查询，避免 N+1。
+     * 实体转 VO：昵称、商家名、图片、点赞状态批量子查询，避免 N+1。
      *
      * @param fixedMerchantName 同一商家列表复用的商家名（跨商家场景传 null 自动补齐）
+     * @param currentUserId     当前登录用户 id（用于回显“我是否已赞”，传 null 则不填充）
      */
-    private List<ReviewVO> toReviewVOs(List<MerchantReview> reviews, String fixedMerchantName) {
+    private List<ReviewVO> toReviewVOs(List<MerchantReview> reviews, String fixedMerchantName,
+                                       BigInteger currentUserId) {
         if (reviews == null || reviews.isEmpty()) {
             return List.of();
         }
@@ -453,6 +460,18 @@ public class MerchantReviewServiceImpl
                             .add(img.getUrl()));
         }
 
+        // 点赞状态映射：批量查当前用户赞过哪些评论，填充 liked 字段
+        final Set<BigInteger> likedIds;
+        if (currentUserId != null && !reviewIds.isEmpty()) {
+            likedIds = reviewLikeMapper.selectList(new LambdaQueryWrapper<ReviewLike>()
+                            .in(ReviewLike::getReviewId, reviewIds)
+                            .eq(ReviewLike::getUserId, currentUserId))
+                    .stream().map(ReviewLike::getReviewId)
+                    .collect(Collectors.toSet());
+        } else {
+            likedIds = Set.of();
+        }
+
         return reviews.stream().map(r -> {
             ReviewVO vo = new ReviewVO();
             vo.setId(r.getId());
@@ -462,6 +481,7 @@ public class MerchantReviewServiceImpl
             vo.setScore(r.getScoreHalf() == null ? null : r.getScoreHalf() / 2.0);
             vo.setContent(r.getContent());
             vo.setLikeCount(r.getLikeCount());
+            vo.setLiked(currentUserId != null ? likedIds.contains(r.getId()) : null);
             vo.setImageUrls(imageMap.getOrDefault(r.getId(), List.of()));
             vo.setStatus(r.getStatus());
             // 驳回原因仅出现在本人/管理员查询场景，公开列表恒为 null

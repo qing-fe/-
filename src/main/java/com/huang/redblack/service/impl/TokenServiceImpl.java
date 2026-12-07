@@ -1,10 +1,14 @@
 package com.huang.redblack.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.huang.redblack.commen.constant.ExceptionConstant;
 import com.huang.redblack.commen.constant.UserAuthLogsConstant;
 import com.huang.redblack.commen.exception.BusinessException;
 import com.huang.redblack.commen.key.RedisKey;
+import com.huang.redblack.commen.log.AuthLogHelper;
 import com.huang.redblack.commen.properties.JWTProperties;
+import com.huang.redblack.mapper.UsersMapper;
+import com.huang.redblack.pojo.entity.Users;
 import com.huang.redblack.pojo.vo.TokenVO;
 import com.huang.redblack.service.TokenService;
 import io.jsonwebtoken.*;
@@ -16,6 +20,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.Set;
@@ -37,6 +42,12 @@ public class TokenServiceImpl implements TokenService {
 
     @Autowired
     private JWTProperties jwtProperties;
+
+    @Autowired
+    private UsersMapper usersMapper;
+
+    @Autowired
+    private AuthLogHelper authLogHelper;
 
     /**
      * 登录时签发双 Token（AT + RT），并将 RT 写入 Redis
@@ -184,6 +195,11 @@ public class TokenServiceImpl implements TokenService {
 
         // 3. 将 Access Token 加入黑名单（防止在 AT 过期前被冒用）
         blacklistAccessToken(accessToken, email);
+
+        // 4. 记录登出日志（查 user_id 用于审计）
+        Users user = usersMapper.selectOne(new LambdaQueryWrapper<Users>()
+                .eq(Users::getEmail, email));
+        authLogHelper.success(email, user == null ? null : user.getId(), UserAuthLogsConstant.LOGOUT);
 
         log.info("用户退出登录 | email={}", email);
     }

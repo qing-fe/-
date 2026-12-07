@@ -1,9 +1,11 @@
 # Red-Black 前后端 API 协议规范
 
-> 版本：v1.1  
+> 版本：v1.2  
 > 适用范围：Red-Black 项目所有前后端接口  
 > 生效日期：2026-11-26
-> 变更记录：v1.1 将响应字段 `message` 修正为 `message`
+> 变更记录：
+> - v1.2 对齐实际接口前缀 `/api/qing`、补充 ID 精度与时间格式规范、错误码补 405
+> - v1.1 将响应字段 `message` 修正为 `message`
 
 ---
 
@@ -128,31 +130,52 @@
 
 | Header | 必填 | 说明 |
 |--------|------|------|
-| `Content-Type` | 是 | 固定 `application/json` |
-| `Authorization` | 条件 | 认证接口需携带：`Bearer <accessToken>` |
-| `X-Refresh-Token` | 条件 | 刷新 Token 时携带 Refresh Token |
-| `X-Device-Id` | 否 | 设备唯一标识（可选，用于多端管理） |
-| `X-Request-Id` | 否 | 请求追踪 ID（可选，用于日志追踪） |
+| `Content-Type` | 条件 | 带 Body 的请求（POST/PUT）固定 `application/json`；GET/DELETE 可省略 |
+| `Authorization` | 条件 | 受保护接口需携带：`Bearer <accessToken>` |
+| `X-Refresh-Token` | 条件 | 刷新 / 登出时携带 Refresh Token |
+| `X-Device-Id` | 否 | 预留：设备唯一标识（当前未实现） |
+| `X-Request-Id` | 否 | 预留：请求追踪 ID（当前未实现） |
+
+> 实际已生效的请求头只有 `Authorization` 和 `X-Refresh-Token` 两个；
+> `X-Device-Id` / `X-Request-Id` 为规划字段，后端暂未读取。
 
 ### 3.3 URL 设计规范
 
 ```
-/api/{模块}/{资源}/{动作?}
+/api/qing/{模块}/{资源}/{动作?}
 ```
 
-- 统一前缀 `/api`
+- 统一前缀 `/api/qing`（**本项目实际前缀，不是 `/api`**）
 - 资源名用复数名词
 - 动作尽量用 HTTP 方法表达，特殊情况用动词
+- 管理员接口统一挂 `/api/qing/admin/**` 下
+
+**本项目实际模块前缀：**
+
+| 模块 | 前缀 |
+|------|------|
+| 认证（验证码/登录/注册） | `/api/qing/login/**` |
+| Token（刷新/登出） | `/api/qing/refresh`、`/api/qing/logout` |
+| 用户 | `/api/qing/user/**` |
+| 分类 | `/api/qing/categories` |
+| 标签 | `/api/qing/tags` |
+| 商家 | `/api/qing/merchants/**` |
+| 评论（我的） | `/api/qing/reviews/**` |
+| 商家下评论 | `/api/qing/merchants/{merchantId}/reviews` |
+| 点赞 | `/api/qing/reviews/{reviewId}/like` |
+| 回复 | `/api/qing/reviews/{reviewId}/replies` |
+| 管理员-商家 | `/api/qing/admin/merchants/**` |
+| 管理员-评论 | `/api/qing/admin/reviews/**` |
 
 **示例：**
 ```
-GET    /api/auth/captcha          # 获取验证码
-POST   /api/auth/login/password   # 密码登录
-POST   /api/auth/refresh          # 刷新 Token
-POST   /api/auth/logout           # 退出登录
-GET    /api/users                 # 用户列表
-GET    /api/users/10086           # 用户详情
-PUT    /api/users/10086           # 更新用户
+GET    /api/qing/login/sendCode             # 发送验证码
+POST   /api/qing/login/email                # 邮箱验证码登录
+POST   /api/qing/refresh                    # 刷新 Token
+POST   /api/qing/logout                     # 退出登录
+GET    /api/qing/merchants                  # 商家列表
+GET    /api/qing/merchants/15               # 商家详情
+POST   /api/qing/admin/reviews/10/approve   # 管理员通过评论
 ```
 
 ---
@@ -179,6 +202,7 @@ PUT    /api/users/10086           # 更新用户
 | `401` | 未授权 | Token 缺失、过期、无效 |
 | `403` | 禁止访问 | 权限不足、账号被禁用 |
 | `404` | 资源不存在 | 用户不存在、课程不存在 |
+| `405` | 方法不支持 | 请求方法不匹配（如用 GET 调了 POST 接口） |
 | `409` | 资源冲突 | 用户名已存在、邮箱已注册 |
 | `429` | 请求过于频繁 | 验证码发送太频繁、刷接口限制 |
 | `500` | 服务端错误 | 数据库异常、未知错误 |
@@ -224,7 +248,7 @@ PUT    /api/users/10086           # 更新用户
 ### 5.3 请求业务接口
 
 ```http
-GET /api/users/profile HTTP/1.1
+GET /api/qing/merchants?pageNum=1&pageSize=10 HTTP/1.1
 Host: api.example.com
 Authorization: Bearer eyJhbGciOiJIUzI1NiIs...
 Content-Type: application/json
@@ -238,7 +262,7 @@ Content-Type: application/json
 
 **刷新请求：**
 ```http
-POST /api/auth/refresh HTTP/1.1
+POST /api/qing/refresh HTTP/1.1
 X-Refresh-Token: eyJhbGciOiJIUzI1NiIs...
 ```
 
@@ -260,7 +284,7 @@ X-Refresh-Token: eyJhbGciOiJIUzI1NiIs...
 ### 5.5 退出登录
 
 ```http
-POST /api/auth/logout HTTP/1.1
+POST /api/qing/logout HTTP/1.1
 Authorization: Bearer eyJhbGciOiJIUzI1NiIs...
 X-Refresh-Token: eyJhbGciOiJIUzI1NiIs...
 ```
@@ -273,7 +297,7 @@ X-Refresh-Token: eyJhbGciOiJIUzI1NiIs...
 
 | 含义 | Java 类型 | JSON 类型 | 示例 |
 |------|----------|----------|------|
-| 自增 ID | `Long` | number | `10086` |
+| 自增 ID | `BigInteger` / `Long` | number | `10086` |
 | 字符串 | `String` | string | `"zhangsan"` |
 | 布尔值 | `Boolean` | boolean | `true`, `false` |
 | 日期时间 | `LocalDateTime` | string | `"2026-11-26T14:30:00"` |
@@ -289,6 +313,26 @@ X-Refresh-Token: eyJhbGciOiJIUzI1NiIs...
 - 时间：`HH:mm:ss` → `"14:30:00"`
 
 > ⚠️ 禁止使用时间戳（如 `1732617000000`）或自定义格式（如 `"2026/11/26"`）。
+
+### 6.3 ID 精度（重要）
+
+后端主键使用 `BigInteger`（对应 MySQL `bigint`，最大 2^63-1），而 JavaScript 的 `Number` 只能精确表示 2^53-1 以内的整数。当 ID 超过该范围时，前端拿到的数字会**丢失精度**。
+
+**规范：**
+- 前端解析大整数 ID 时，应使用字符串或 `BigInt` 处理，不要用普通 `Number`；
+- 长期方案：后端在 VO 中将 `BigInteger`/`Long` 主键统一序列化为字符串（String）。
+
+> ⚠️ 当前项目 ID 以 number 形式返回，ID 尚小不会出问题；但规范上应预留字符串化，避免未来踩坑。
+
+### 6.4 时间序列化说明
+
+后端 `LocalDateTime` 字段默认由 Jackson 序列化为 ISO 8601 格式，**可能携带纳秒**，如：
+
+```
+"2026-12-04T11:27:55.025772700"
+```
+
+前端应使用标准日期解析（`new Date(str)`、dayjs、`DateTimeFormatter`）读取，**不要手写固定格式字符串做字符串截取**，否则遇到不带毫秒的 `"2026-12-04T11:27:55"` 会解析失败。
 
 ---
 
@@ -356,7 +400,8 @@ X-Refresh-Token: eyJhbGciOiJIUzI1NiIs...
 
 | 问题 | 位置 | 说明 |
 |------|------|------|
-| 数据库字段下划线 | `Users.java` 等 Entity | 数据库用 `created_at`，VO 应转换为 `createdAt` |
+| 数据库字段下划线 | `Users.java`、`UserAuthLogs.java` 等 Entity | 实体字段用 `created_at` 等蛇形命名，若实体直接序列化会违反驼峰规范；应经 VO 转换 |
+| 主键数字精度 | 所有 `BigInteger` 主键 | ID 以 number 返回，超过 JS 安全整数（2^53-1）会丢精度；建议 VO 层序列化为字符串 |
 
 ---
 
