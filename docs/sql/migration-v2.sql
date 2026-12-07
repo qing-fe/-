@@ -7,10 +7,6 @@
 --   2. 新增评论点赞表 review_like（唯一索引防重复点赞，取消为物理删除）；
 --   3. 新增评论回复表 review_reply（无唯一索引，支持软删除）。
 -- 注意：本脚本只执行一次；重复执行时 ALTER 会因字段已存在而报错，可忽略。
--- 补记（2026-12-07）：本脚本初次部署时只执行了第 1~3 段（加列/建表），
---   第 4 段“游标分页索引优化”未执行；该段已由 migration-v2b.sql 幂等补齐。
---   新环境按 v1 → v2 → v2b → v3 顺序执行即可（v2b、v3 均可重复执行，
---   已存在的索引自动 skip）。
 -- =============================================================
 
 -- 1. 评论表增加点赞数冗余字段
@@ -40,20 +36,3 @@ CREATE TABLE IF NOT EXISTS `review_reply` (
     PRIMARY KEY (`id`),
     KEY `idx_reply_review` (`review_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '评论回复表（无唯一索引，支持软删除）';
-
--- 4. 游标分页索引优化
--- 商家列表：status + score_sum_half + id（支持游标分页下推）
-ALTER TABLE `merchant`
-    ADD KEY `idx_merchant_status_score_id` (`status`, `score_sum_half`, `id`);
-
--- 商家列表：status + review_count + id（支持按评论数排序的游标分页）
-ALTER TABLE `merchant`
-    ADD KEY `idx_merchant_status_review_id` (`status`, `review_count`, `id`);
-
--- 商家列表：status + created_at + id（支持按创建时间排序的游标分页）
-ALTER TABLE `merchant`
-    ADD KEY `idx_merchant_status_created_id` (`status`, `created_at`, `id`);
-
--- 评论列表：merchant_id + status + created_at + id（支持商家下评论的游标分页）
-ALTER TABLE `merchant_review`
-    ADD KEY `idx_review_merchant_status_created_id` (`merchant_id`, `status`, `created_at`, `id`);

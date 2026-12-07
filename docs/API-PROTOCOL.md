@@ -1,10 +1,9 @@
 # Red-Black 前后端 API 协议规范
 
-> 版本：v1.3  
+> 版本：v1.2  
 > 适用范围：Red-Black 项目所有前后端接口  
-> 生效日期：2026-12-07
+> 生效日期：2026-11-26
 > 变更记录：
-> - v1.3 游标绑定筛选上下文指纹与商家维度（切换筛选/商家携带旧游标一律 400，**Breaking Change**，旧格式游标全部失效）；商家评论列表响应扁平化（`list/pageSize/hasNext/nextCursor` 平铺顶层），`myReviews` 仅首页返回（**Breaking Change**）；补充前端去重/滚动恢复约定；补全商家列表 `keyword`/`categoryId`/`tagIds` 参数说明（`tagIds` 上限 10 个，超出 400）
 > - v1.2 对齐实际接口前缀 `/api/qing`、补充 ID 精度与时间格式规范、错误码补 405
 > - v1.1 将响应字段 `message` 修正为 `message`
 
@@ -249,7 +248,7 @@ POST   /api/qing/admin/reviews/10/approve   # 管理员通过评论
 ### 5.3 请求业务接口
 
 ```http
-GET /api/qing/merchants?pageSize=10 HTTP/1.1
+GET /api/qing/merchants?pageNum=1&pageSize=10 HTTP/1.1
 Host: api.example.com
 Authorization: Bearer eyJhbGciOiJIUzI1NiIs...
 Content-Type: application/json
@@ -339,62 +338,16 @@ X-Refresh-Token: eyJhbGciOiJIUzI1NiIs...
 
 ## 7. 分页规范
 
-### 7.1 分页方式：游标分页（Cursor-based / Keyset Pagination）
-
-本项目所有**滑块加载**场景（商家列表、评论列表）统一使用**游标分页**，不使用传统 `pageNum` 偏移分页。
-
-**为什么不用 pageNum？**
-
-传统 `OFFSET/LIMIT` 在滑块加载时存在致命缺陷：新数据插入后，翻页会**漏数据**或**重复数据**。
-
-```
-T1 查第1页 OFFSET 0 LIMIT 3 → [A, B, C]
-T2 插入新数据 D
-T3 查第2页 OFFSET 3 LIMIT 3 → [E, F, G]  （D 被永久跳过）
-```
-
-游标分页通过记录"上一页最后一条的排序值 + id"作为锚点，确保无论中间插入多少新数据，下一页都**从锚点之后继续**，绝不漏、不重复。
-
-### 7.2 游标绑定排序参数与筛选上下文
-
-游标内部编码了 `sortField`、`sortOrder` 和**上下文指纹**：
-- 商家列表：`keyword` / `categoryId` / `tagIds` / `status` 的哈希；
-- 商家评论列表：`merchantId` 的哈希；
-- 管理员评论列表：`status` 的哈希。
-
-客户端**切换排序或筛选条件后必须重新请求第一页**（不带 `cursor`），携带旧游标请求会收到 `400`。
-
-```
-场景 1：用户先按评分排序翻到第3页，然后切换为"最新发布"
-错误：携带评分排序的 cursor 去请求 createdAt 排序 → 400
-正确：清空 cursor，重新请求第1页
-
-场景 2：商家列表翻到第3页后修改关键词 / 分类 / 标签筛选
-错误：携带旧 cursor 请求 → 400（旧游标指向旧结果集，静默使用会跳过新结果集前面的数据）
-正确：清空 cursor，重新请求第1页
-
-场景 3：拿商家 A 评论页的 cursor 请求商家 B 的评论页
-错误：→ 400（评论游标绑定 merchantId）
-正确：每个商家从第1页开始翻
-```
-
-后端在游标解码时严格校验：排序字段/方向、上下文指纹任一不匹配 → 直接返回 `400`，不会静默降级为第一页。
-
-### 7.3 请求参数
+### 7.1 请求参数
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| `cursor` | string | 否 | — | 游标（第一页不传；后续页传入上一页返回的 `nextCursor`） |
+| `pageNum` | int | 否 | 1 | 当前页码，从 1 开始 |
 | `pageSize` | int | 否 | 10 | 每页条数，最大 100 |
-| `sortField` | string | 否 | `avgScore` | 排序字段（仅商家列表支持：`avgScore` / `reviewCount` / `createdAt`） |
+| `sortField` | string | 否 | `createdAt` | 排序字段（驼峰） |
 | `sortOrder` | string | 否 | `desc` | 排序方向：`asc` / `desc` |
-| `keyword` | string | 否 | — | 关键词（模糊匹配商家名称/地址；`%` `_` 按字面匹配，不会当通配符） |
-| `categoryId` | int | 否 | — | 分类过滤 `category.id` |
-| `tagIds` | int[] | 否 | — | 标签过滤（OR 语义：命中任一即可），最多 10 个，超出返回 `400` |
 
-> 评论列表固定按 `createdAt DESC, id DESC` 排序，不支持 `sortField`。
-
-### 7.4 响应结构
+### 7.2 响应结构
 
 ```json
 {
@@ -402,9 +355,10 @@ T3 查第2页 OFFSET 3 LIMIT 3 → [E, F, G]  （D 被永久跳过）
   "message": "success",
   "data": {
     "list": [ ... ],
+    "total": 100,
+    "pageNum": 1,
     "pageSize": 10,
-    "hasNext": true,
-    "nextCursor": "YXZnU2NvcmUsZGVzYywwLDIw"
+    "pages": 10
   },
   "timestamp": "2026-11-26T14:30:00"
 }
@@ -413,65 +367,10 @@ T3 查第2页 OFFSET 3 LIMIT 3 → [E, F, G]  （D 被永久跳过）
 | 字段 | 类型 | 说明 |
 |------|------|------|
 | `list` | array | 当前页数据列表 |
+| `total` | int | 总记录数 |
+| `pageNum` | int | 当前页码 |
 | `pageSize` | int | 每页条数 |
-| `hasNext` | boolean | 是否还有下一页 |
-| `nextCursor` | string / null | 下一页游标；`hasNext=false` 时为 `null` |
-
-> 游标分页**不返回** `total`、`pages`、`pageNum`（字段不存在于 JSON 中），前端不要依赖它们做"共 X 页"展示。
-
-**商家评论列表（`GET /api/qing/merchants/{merchantId}/reviews`）为同一扁平结构，首页额外多一个字段：**
-
-```json
-{
-  "code": 200,
-  "message": "success",
-  "data": {
-    "list": [ ... ],
-    "pageSize": 10,
-    "hasNext": true,
-    "nextCursor": "...",
-    "myReviews": [ ... ]
-  },
-  "timestamp": "2026-12-07T15:30:00"
-}
-```
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `myReviews` | array / 省略 | 当前用户在该商家下的待审核/已驳回/已隐藏评论；**仅首页（不带 cursor 请求）返回**，翻页响应中该字段不存在，前端不要按页追加渲染 |
-
-> v1.3 起评论列表不再嵌套 `page` 字段，与商家列表/管理员列表同构，前端统一按一套结构解析。
-
-### 7.5 排序语义与限制
-
-**商家列表：**
-
-| 排序字段 | 数据库列 | 说明 |
-|----------|----------|------|
-| `avgScore` | `score_sum_half` | 按评分排序；注意评分会随新评论审核而变化，翻页过程中可能出现少量重复或跳过（"近似实时"语义） |
-| `reviewCount` | `review_count` | 按评论数排序；同样会随新评论变化 |
-| `createdAt` | `created_at` | 按创建时间排序；该字段不可变，翻页最稳定 |
-
-**评论列表：**
-
-固定按 `createdAt DESC`（评论提交时间）排序，而非审核通过时间。管理员通过一条旧评论时，它会出现在对应提交时间的列表位置，已翻过该位置的用户刷新前不会看到它。如果业务上需要"新通过的排在前面"，需额外增加 `approved_at` 字段并改用该字段排序。
-
-### 7.6 前端滑块加载流程
-
-```
-1. 首次请求：不带 cursor，取第 1 页
-2. 滚动到底 → 用上一页返回的 nextCursor 请求下一页
-3. 重复 2，直到 hasNext=false，显示"没有更多了"
-```
-
-**要点：**
-- 新数据**拼接**到列表尾部（`list = list.concat(newList)`），不是覆盖；
-- 用 `hasNext` 判断是否继续，不要用 `nextCursor != null`（虽然等价，但 `hasNext` 更语义化）；
-- 切换排序时**清空列表和 cursor**，重新请求第 1 页；
-- 请求中需加 `loading` 标志，防止触底瞬间重复发请求；
-- **按 `id` 去重后拼接**：快速滚动/网络重试可能让同一游标的响应到达两次，追加前先过滤列表中已存在的 id；
-- 从详情页返回列表时，接口不提供恢复手段，前端自行缓存列表数据、cursor 与滚动位置（如路由 keep-alive / 组件缓存）；
-- 滚动过程中数据变更（评论被修改/隐藏）不会自动同步已渲染条目，刷新策略由前端约定（常见做法：提供"回到顶部刷新"入口，重新请求第 1 页）。
+| `pages` | int | 总页数 |
 
 ---
 

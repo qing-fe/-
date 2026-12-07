@@ -13,12 +13,8 @@ import java.util.List;
 @Data
 public class MerchantQueryDTO {
 
-    /**
-     * 游标（不透明令牌，客户端无需构造）：
-     * 第一页不传；后续页把上一页响应的 nextCursor 原样回传即可。
-     * 内部实现为 Base64Url(排序字段,方向,指纹,排序值,id)，属后端实现细节，可能随版本调整。
-     */
-    private String cursor;
+    /** 页码，从 1 开始 */
+    private Integer pageNum = 1;
 
     /** 每页条数（1~100） */
     private Integer pageSize = 10;
@@ -26,7 +22,7 @@ public class MerchantQueryDTO {
     /** 分类过滤 category.id */
     private BigInteger categoryId;
 
-    /** 标签过滤 tag.id 列表（OR 语义：命中任一即可；最多 10 个，超出返回 400） */
+    /** 标签过滤 tag.id 列表（OR 语义：命中任一即可） */
     private List<BigInteger> tagIds;
 
     /** 关键词（模糊匹配商家名称 / 地址） */

@@ -2,13 +2,13 @@ package com.huang.redblack.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.huang.redblack.commen.constant.ExceptionConstant;
 import com.huang.redblack.commen.constant.MerchantConstant;
 import com.huang.redblack.commen.context.LoginUser;
 import com.huang.redblack.commen.exception.BusinessException;
 import com.huang.redblack.commen.result.PageVO;
-import com.huang.redblack.commen.utils.CursorUtils;
 import com.huang.redblack.mapper.MerchantMapper;
 import com.huang.redblack.mapper.MerchantReviewMapper;
 import com.huang.redblack.mapper.ReviewImageMapper;
@@ -33,7 +33,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigInteger;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -75,58 +74,33 @@ public class MerchantReviewServiceImpl
     // ==================== 学生侧 ====================
 
     @Override
-    public MerchantReviewListVO listByMerchant(BigInteger merchantId, String cursor, Integer pageSize,
+    public MerchantReviewListVO listByMerchant(BigInteger merchantId, Integer pageNum, Integer pageSize,
                                                 LoginUser user) {
         Merchant merchant = getApprovedMerchant(merchantId);
 
+        long pn = pageNum == null || pageNum < 1 ? 1 : pageNum;
         long ps = pageSize == null || pageSize < 1
                 ? MerchantConstant.PAGE_SIZE_DEFAULT
                 : Math.min(pageSize, MerchantConstant.PAGE_SIZE_MAX);
 
-        // 游标上下文指纹：绑定商家维度（拿商家 A 的游标请求商家 B 一律 400）
-        String fingerprint = CursorUtils.fingerprint("m=" + merchantId + ";st=approved");
-
-        // 已通过评论游标分页（created_at DESC, id DESC）
-        LambdaQueryWrapper<MerchantReview> wrapper = new LambdaQueryWrapper<MerchantReview>()
+        // 已通过评论分页
+        Page<MerchantReview> page = this.page(new Page<>(pn, ps), new LambdaQueryWrapper<MerchantReview>()
                 .eq(MerchantReview::getMerchantId, merchantId)
-                .eq(MerchantReview::getStatus, MerchantConstant.REVIEW_APPROVED);
+                .eq(MerchantReview::getStatus, MerchantConstant.REVIEW_APPROVED)
+                .orderByDesc(MerchantReview::getCreatedAt)
+                .orderByDesc(MerchantReview::getId));
 
-        if (cursor != null && !cursor.isBlank()) {
-            applyReviewCursor(wrapper, cursor, fingerprint);
-        }
-        wrapper.orderByDesc(MerchantReview::getCreatedAt)
-                .orderByDesc(MerchantReview::getId)
-                .last("LIMIT " + (ps + 1));
+        // 当前用户自己的未通过评论（待审/驳回/隐藏，驳回原因可见）
+        List<MerchantReview> myReviews = lambdaQuery()
+                .eq(MerchantReview::getMerchantId, merchantId)
+                .eq(MerchantReview::getUserId, user.getId())
+                .ne(MerchantReview::getStatus, MerchantConstant.REVIEW_APPROVED)
+                .orderByDesc(MerchantReview::getCreatedAt)
+                .list();
 
-        List<MerchantReview> records = baseMapper.selectList(wrapper);
-        boolean hasNext = records.size() > ps;
-        if (hasNext) {
-            records = records.subList(0, (int) ps);
-        }
-        String nextCursor = null;
-        if (hasNext && !records.isEmpty()) {
-            MerchantReview last = records.get(records.size() - 1);
-            nextCursor = CursorUtils.ofCreatedAtId(last.getCreatedAt(), last.getId(), fingerprint);
-        }
-
-        // 响应结构与其它列表接口同构：list/pageSize/hasNext/nextCursor 平铺在顶层
         MerchantReviewListVO vo = new MerchantReviewListVO();
-        vo.setList(toReviewVOs(records, merchant.getName(), user.getId()));
-        vo.setPageSize(ps);
-        vo.setHasNext(hasNext);
-        vo.setNextCursor(nextCursor);
-
-        // 当前用户自己的未通过评论仅首页返回（通常 0~1 条）：
-        // 翻页时重复返回会造成前端追加渲染重复、每页多一次无用查询
-        if (cursor == null || cursor.isBlank()) {
-            List<MerchantReview> myReviews = lambdaQuery()
-                    .eq(MerchantReview::getMerchantId, merchantId)
-                    .eq(MerchantReview::getUserId, user.getId())
-                    .ne(MerchantReview::getStatus, MerchantConstant.REVIEW_APPROVED)
-                    .orderByDesc(MerchantReview::getCreatedAt)
-                    .list();
-            vo.setMyReviews(toReviewVOs(myReviews, merchant.getName(), user.getId()));
-        }
+        vo.setPage(PageVO.of(page, toReviewVOs(page.getRecords(), merchant.getName(), user.getId())));
+        vo.setMyReviews(toReviewVOs(myReviews, merchant.getName(), user.getId()));
         return vo;
     }
 
@@ -184,26 +158,7 @@ public class MerchantReviewServiceImpl
         String content = validateContent(dto.getContent());
         List<String> imageUrls = validateImages(dto.getImageUrls());
 
-        // CAS：条件带 user_id + 旧状态快照。旧状态进 WHERE 是关键——
-        // 与管理员 approve/hide 等状态流转并发时只有一方能成功，
-        // 仅当“更新瞬间仍是已通过”才在下方扣统计，杜绝双重扣减。
-        int rows = baseMapper.update(null, new UpdateWrapper<MerchantReview>()
-                .eq("id", reviewId)
-                .eq("user_id", user.getId())
-                .eq("status", review.getStatus())
-                .set("score_half", scoreHalf)
-                .set("content", content)
-                .set("like_count", 0)
-                .set("status", MerchantConstant.REVIEW_PENDING)
-                .set("reject_reason", null)
-                .set("reviewed_by", null)
-                .set("reviewed_at", null)
-                .set("updated_at", LocalDateTime.now()));
-        if (rows == 0) {
-            throw new BusinessException(ExceptionConstant.CONFLICT, MerchantConstant.MSG_STATE_CONFLICT);
-        }
-
-        // CAS 已证明更新瞬间评论仍是读取时的状态：仅旧状态为已通过才扣统计（同事务）
+        // 旧评论若已计入统计，先扣除（同事务）
         if (Objects.equals(review.getStatus(), MerchantConstant.REVIEW_APPROVED)) {
             subtractStats(review.getMerchantId(), review.getScoreHalf());
         }
@@ -215,6 +170,22 @@ public class MerchantReviewServiceImpl
                 .eq("review_id", reviewId)
                 .isNull("deleted_at")
                 .set("deleted_at", LocalDateTime.now()));
+
+        // CAS：条件带 user_id 双保险；修改后重新进入待审核，点赞数归零
+        int rows = baseMapper.update(null, new UpdateWrapper<MerchantReview>()
+                .eq("id", reviewId)
+                .eq("user_id", user.getId())
+                .set("score_half", scoreHalf)
+                .set("content", content)
+                .set("like_count", 0)
+                .set("status", MerchantConstant.REVIEW_PENDING)
+                .set("reject_reason", null)
+                .set("reviewed_by", null)
+                .set("reviewed_at", null)
+                .set("updated_at", LocalDateTime.now()));
+        if (rows == 0) {
+            throw new BusinessException(ExceptionConstant.CONFLICT, MerchantConstant.MSG_STATE_CONFLICT);
+        }
 
         // 图片整体替换
         reviewImageMapper.delete(new LambdaQueryWrapper<ReviewImage>()
@@ -264,76 +235,17 @@ public class MerchantReviewServiceImpl
     // ==================== 管理员侧 ====================
 
     @Override
-    public PageVO<ReviewVO> adminPage(Integer status, String cursor, Integer pageSize) {
+    public PageVO<ReviewVO> adminPage(Integer status, Integer pageNum, Integer pageSize) {
+        long pn = pageNum == null || pageNum < 1 ? 1 : pageNum;
         long ps = pageSize == null || pageSize < 1
                 ? MerchantConstant.PAGE_SIZE_DEFAULT
                 : Math.min(pageSize, MerchantConstant.PAGE_SIZE_MAX);
 
-        // 游标上下文指纹：绑定状态筛选（与学生侧商家评论列表互不通用）
-        String fingerprint = CursorUtils.fingerprint("admin;st=" + (status == null ? "all" : status));
-
-        LambdaQueryWrapper<MerchantReview> wrapper = new LambdaQueryWrapper<MerchantReview>()
-                .eq(status != null, MerchantReview::getStatus, status);
-
-        if (cursor != null && !cursor.isBlank()) {
-            applyReviewCursor(wrapper, cursor, fingerprint);
-        }
-        wrapper.orderByDesc(MerchantReview::getCreatedAt)
-                .orderByDesc(MerchantReview::getId)
-                .last("LIMIT " + (ps + 1));
-
-        List<MerchantReview> records = baseMapper.selectList(wrapper);
-        boolean hasNext = records.size() > ps;
-        if (hasNext) {
-            records = records.subList(0, (int) ps);
-        }
-        String nextCursor = null;
-        if (hasNext && !records.isEmpty()) {
-            MerchantReview last = records.get(records.size() - 1);
-            nextCursor = CursorUtils.ofCreatedAtId(last.getCreatedAt(), last.getId(), fingerprint);
-        }
-        return PageVO.ofCursor(toReviewVOs(records, null, null), ps, hasNext, nextCursor);
-    }
-
-    /**
-     * 评论游标条件拼接（固定排序 createdAt DESC, id DESC）。
-     * 校验游标里的 sortField / sortOrder / 上下文指纹，并确保排序值可安全解析
-     * （防恶意构造的合法壳游标），任一不符直接抛 400。
-     */
-    private void applyReviewCursor(LambdaQueryWrapper<MerchantReview> wrapper, String cursor,
-                                   String expectedFingerprint) {
-        String[] parts;
-        try {
-            parts = CursorUtils.decode(cursor);
-        } catch (IllegalArgumentException e) {
-            throw new BusinessException(ExceptionConstant.BAD_REQUEST,
-                    "非法游标：" + e.getMessage());
-        }
-        if (parts.length < 5) {
-            throw new BusinessException(ExceptionConstant.BAD_REQUEST, "游标格式错误");
-        }
-        String cursorSortField = parts[0];
-        String cursorSortOrder = parts[1];
-        if (!"createdAt".equals(cursorSortField) || !"desc".equalsIgnoreCase(cursorSortOrder)) {
-            throw new BusinessException(ExceptionConstant.BAD_REQUEST,
-                    "游标排序参数不匹配（评论列表固定按 createdAt desc 排序）");
-        }
-        if (!expectedFingerprint.equals(parts[2])) {
-            throw new BusinessException(ExceptionConstant.BAD_REQUEST,
-                    "游标与当前商家/筛选条件不匹配，请从第一页重新加载");
-        }
-        LocalDateTime val;
-        BigInteger id;
-        try {
-            val = LocalDateTime.parse(parts[3]);
-            id = new BigInteger(parts[4]);
-        } catch (IllegalArgumentException | DateTimeParseException e) {
-            // 恶意构造的合法壳游标（sortField/指纹正确、值是垃圾）统一转 400，不再 500
-            throw new BusinessException(ExceptionConstant.BAD_REQUEST, "非法游标：排序值格式错误");
-        }
-        wrapper.and(w -> w.lt(MerchantReview::getCreatedAt, val)
-                .or(o -> o.eq(MerchantReview::getCreatedAt, val)
-                        .lt(MerchantReview::getId, id)));
+        Page<MerchantReview> page = this.page(new Page<>(pn, ps), new LambdaQueryWrapper<MerchantReview>()
+                .eq(status != null, MerchantReview::getStatus, status)
+                .orderByDesc(MerchantReview::getCreatedAt)
+                .orderByDesc(MerchantReview::getId));
+        return PageVO.of(page, toReviewVOs(page.getRecords(), null, null));
     }
 
     @Override
@@ -492,18 +404,13 @@ public class MerchantReviewServiceImpl
                 .setSql("review_count = review_count + 1"));
     }
 
-    /**
-     * 扣减商家冗余统计（半星值在调用方已校验为安全 int，无注入风险）。
-     * <p>
-     * GREATEST 下限保护：即使某条调用路径失误（如历史数据导致重复扣减），
-     * 统计也最低归 0，不会打成负数让平均分失真且无自愈手段。
-     */
+    /** 扣减商家冗余统计 */
     private void subtractStats(BigInteger merchantId, Integer scoreHalf) {
         int half = scoreHalf == null ? 0 : scoreHalf;
         merchantMapper.update(null, new UpdateWrapper<Merchant>()
                 .eq("id", merchantId)
-                .setSql("score_sum_half = GREATEST(score_sum_half - " + half + ", 0)")
-                .setSql("review_count = GREATEST(review_count - 1, 0)"));
+                .setSql("score_sum_half = score_sum_half - " + half)
+                .setSql("review_count = review_count - 1"));
     }
 
     /**
@@ -529,11 +436,8 @@ public class MerchantReviewServiceImpl
         // 商家名映射
         Map<BigInteger, String> merchantNameMap;
         if (fixedMerchantName != null) {
-            // 同一商家列表内所有评论 merchantId 相同，必须提供 merge 函数：
-            // Collectors.toMap 遇重复键会抛 IllegalStateException，首页即 500
             merchantNameMap = reviews.stream()
-                    .collect(Collectors.toMap(MerchantReview::getMerchantId, r -> fixedMerchantName,
-                            (a, b) -> a));
+                    .collect(Collectors.toMap(MerchantReview::getMerchantId, r -> fixedMerchantName));
         } else {
             Set<BigInteger> merchantIds = reviews.stream().map(MerchantReview::getMerchantId)
                     .filter(Objects::nonNull).collect(Collectors.toSet());

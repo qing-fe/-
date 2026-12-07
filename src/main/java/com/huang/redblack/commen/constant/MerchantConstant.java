@@ -46,8 +46,6 @@ public class MerchantConstant {
     public static final int PAGE_SIZE_MAX = 100;
     /** 单页默认条数 */
     public static final int PAGE_SIZE_DEFAULT = 10;
-    /** 标签提交/筛选最大数量（查询路径防超大 IN 列表，提交路径同限） */
-    public static final int TAG_FILTER_MAX = 10;
 
     // ==================== 提示信息 ====================
     /** 商家不存在或未上架 */
@@ -64,8 +62,6 @@ public class MerchantConstant {
     public static final String MSG_CONTENT_INVALID = "评论内容长度需在 1 ~ 500 字之间";
     /** 图片超量 */
     public static final String MSG_IMAGE_TOO_MANY = "评论图片最多 " + IMAGE_MAX + " 张";
-    /** 标签筛选超量 */
-    public static final String MSG_TAG_FILTER_TOO_MANY = "标签筛选最多 " + TAG_FILTER_MAX + " 个";
     /** 商家重复 */
     public static final String MSG_MERCHANT_ALREADY_EXISTS = "该商家可能已被提交过，请勿重复添加";
     /** 状态冲突（CAS 失败） */

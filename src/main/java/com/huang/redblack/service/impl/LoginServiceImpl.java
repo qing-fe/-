@@ -21,7 +21,6 @@ import com.huang.redblack.service.TokenService;
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -160,12 +159,7 @@ public class LoginServiceImpl extends ServiceImpl<UsersMapper, Users> implements
             }
             newUser.setCreated_at(LocalDateTime.now());
             newUser.setUpdated_at(LocalDateTime.now());
-            try {
-                save(newUser);
-            } catch (DuplicateKeyException e) {
-                // 并发重复注册：users.email / users.username 唯一索引兜底，转 409 而非 500
-                throw new BusinessException(ExceptionConstant.CONFLICT, MessageConstant.EMAIL_ALREADY_EXISTS);
-            }
+            save(newUser);
 
             // 7. 登录并返回 Token
             TokenVO tokenVO = tokenService.login(newUser.getEmail());
