@@ -33,20 +33,20 @@ public class AdminReviewController {
     @Autowired
     private MerchantReviewService merchantReviewService;
 
-    @Operation(summary = "评论列表（可按状态筛选）")
+    @Operation(summary = "评论列表（可按状态筛选，游标分页）")
     @GetMapping
     public Result<PageVO<ReviewVO>> page(@RequestParam(required = false) Integer status,
-                                         @RequestParam(required = false) Integer pageNum,
+                                         @RequestParam(required = false) String cursor,
                                          @RequestParam(required = false) Integer pageSize) {
-        return Result.success(merchantReviewService.adminPage(status, pageNum, pageSize));
+        return Result.success(merchantReviewService.adminPage(status, cursor, pageSize));
     }
 
-    @Operation(summary = "待审核评论列表")
+    @Operation(summary = "待审核评论列表（游标分页）")
     @GetMapping("/pending")
-    public Result<PageVO<ReviewVO>> pending(@RequestParam(required = false) Integer pageNum,
+    public Result<PageVO<ReviewVO>> pending(@RequestParam(required = false) String cursor,
                                             @RequestParam(required = false) Integer pageSize) {
         return Result.success(merchantReviewService.adminPage(
-                MerchantConstant.REVIEW_PENDING, pageNum, pageSize));
+                MerchantConstant.REVIEW_PENDING, cursor, pageSize));
     }
 
     @Operation(summary = "通过评论")

@@ -16,9 +16,9 @@ import java.util.List;
 public interface MerchantReviewService {
 
     /**
-     * 商家下已通过评论分页 + 当前用户自己的未通过评论
+     * 商家下已通过评论游标分页 + 当前用户自己的未通过评论
      */
-    MerchantReviewListVO listByMerchant(BigInteger merchantId, Integer pageNum, Integer pageSize, LoginUser user);
+    MerchantReviewListVO listByMerchant(BigInteger merchantId, String cursor, Integer pageSize, LoginUser user);
 
     /**
      * 发表评论（一人一商家一条；进入待审核）
@@ -55,9 +55,9 @@ public interface MerchantReviewService {
     // ==================== 管理员 ====================
 
     /**
-     * 管理员评论列表（可按 status 过滤）
+     * 管理员评论列表（可按 status 过滤，游标分页）
      */
-    PageVO<ReviewVO> adminPage(Integer status, Integer pageNum, Integer pageSize);
+    PageVO<ReviewVO> adminPage(Integer status, String cursor, Integer pageSize);
 
     /**
      * 通过评论（CAS：仅待审核可操作；同事务累加商家统计）

@@ -134,7 +134,13 @@ public class RequestFilter extends OncePerRequestFilter {
      * 判断是否为公开路径（支持前缀匹配）
      */
     private boolean isPublicPath(String uri) {
-        return PUBLIC_PATHS.stream().anyMatch(uri::startsWith);
+        if (PUBLIC_PATHS.stream().anyMatch(uri::startsWith)) {
+            return true;
+        }
+        // 放行静态资源文件（测试页面、Swagger UI 资源等）
+        return uri.endsWith(".html") || uri.endsWith(".js") || uri.endsWith(".css")
+                || uri.endsWith(".png") || uri.endsWith(".jpg") || uri.endsWith(".ico")
+                || uri.startsWith("/static/");
     }
 
     /**
