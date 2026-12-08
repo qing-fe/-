@@ -4,6 +4,7 @@ import com.huang.redblack.commen.context.LoginUser;
 import com.huang.redblack.commen.result.PageVO;
 import com.huang.redblack.pojo.dto.ReviewCreateDTO;
 import com.huang.redblack.pojo.dto.ReviewUpdateDTO;
+import com.huang.redblack.pojo.vo.BatchActionResultVO;
 import com.huang.redblack.pojo.vo.MerchantReviewListVO;
 import com.huang.redblack.pojo.vo.ReviewVO;
 
@@ -16,9 +17,9 @@ import java.util.List;
 public interface MerchantReviewService {
 
     /**
-     * 商家下已通过评论分页 + 当前用户自己的未通过评论
+     * 商家下已通过评论游标分页 + 当前用户自己的未通过评论
      */
-    MerchantReviewListVO listByMerchant(BigInteger merchantId, Integer pageNum, Integer pageSize, LoginUser user);
+    MerchantReviewListVO listByMerchant(BigInteger merchantId, String cursor, Integer pageSize, LoginUser user);
 
     /**
      * 发表评论（一人一商家一条；进入待审核）
@@ -55,9 +56,9 @@ public interface MerchantReviewService {
     // ==================== 管理员 ====================
 
     /**
-     * 管理员评论列表（可按 status 过滤）
+     * 管理员评论列表（可按 status 过滤，游标分页）
      */
-    PageVO<ReviewVO> adminPage(Integer status, Integer pageNum, Integer pageSize);
+    PageVO<ReviewVO> adminPage(Integer status, String cursor, Integer pageSize);
 
     /**
      * 通过评论（CAS：仅待审核可操作；同事务累加商家统计）
@@ -73,4 +74,21 @@ public interface MerchantReviewService {
      * 隐藏评论（CAS：仅已通过可操作；同事务扣减商家统计）
      */
     void hide(BigInteger id, LoginUser admin);
+
+    // ==================== 批量审核 ====================
+
+    /**
+     * 批量通过评论（部分成功：逐条 CAS，成功记录累加商家统计）
+     */
+    BatchActionResultVO approveBatch(List<BigInteger> ids, LoginUser admin);
+
+    /**
+     * 批量驳回评论（部分成功：逐条 CAS）
+     */
+    BatchActionResultVO rejectBatch(List<BigInteger> ids, String reason, LoginUser admin);
+
+    /**
+     * 批量隐藏评论（部分成功：逐条 CAS，成功记录扣减商家统计）
+     */
+    BatchActionResultVO hideBatch(List<BigInteger> ids, LoginUser admin);
 }

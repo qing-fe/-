@@ -13,8 +13,8 @@ import java.util.List;
 @Data
 public class MerchantQueryDTO {
 
-    /** 页码，从 1 开始 */
-    private Integer pageNum = 1;
+    /** 游标（第一页不传；格式见 API-PROTOCOL.md §7） */
+    private String cursor;
 
     /** 每页条数（1~100） */
     private Integer pageSize = 10;
